@@ -3,7 +3,7 @@ import type { ArtStyle } from '../../types'
 /** Seedance / 分镜提示词里的画风短句 */
 export function styleTag(style: ArtStyle, tone: 'xianxia' | 'gufeng' | 'dushi' = 'dushi'): string {
   if (style === '真人都市') {
-    return '真人实拍都市短剧质感，自然肤质，电影级布光，当代中国一线城市实景，竖屏短剧摄影，禁止二次元漫画脸'
+    return '真人实拍都市短剧质感，自然肤质，电影级布光，当代中国一线城市实景，竖屏短剧摄影'
   }
   if (style === '2D国风') {
     if (tone === 'gufeng') return '2D国风古装动画，精致服饰纹样，柔光水墨背景'

@@ -4,7 +4,7 @@
  *  - caption-echo reduction: speech meta-words (说完 / 喊完 / 嘀咕 / 话音 / 画外有人说话 …) are echoed by the video model
  *    as burned-in captions → visual-time phrasing without 说 / 喊 / 问 (收声后 / 嘴唇开合 / 画外传来人声); the standard
  *    lip-sync cue 「正脸朝镜头开口说一句短话，嘴部清晰可见、无遮挡」 is kept as is;
- *  - first-line 「实拍画面，无字幕。」 and the lower-third band negative before the fixed no-text line;
+ *  - first-line 「实拍画面。」 and the lower-third band line before the fixed picture line;
  *  - empty shots (framing empty): acting fragments dropped, skin / face style words and wardrobe limits dropped,
  *    and a gate for person-acting tokens left in the final prompt;
  *  - subject carry: a subjectless motion segment (顺着…往下溜) inherits the last concrete object subject of the previous
@@ -12,16 +12,19 @@
  */
 import { CARRY_WARDROBE_CONSTRAINT } from './sceneContinuity'
 
-export const FIRST_LINE_NO_TEXT = '实拍画面，无字幕。'
-export const BAND_NEGATIVE = '画面下方三分之一干净，没有字幕条或对白字幕。'
+export const FIRST_LINE_NO_TEXT = '实拍画面。'
+export const LEGACY_FIRST_LINE_NO_TEXT = '实拍画面，无字幕。'
+export const BAND_NEGATIVE = '画面下方三分之一只留人物与场景。'
+export const LEGACY_BAND_NEGATIVE = '画面下方三分之一干净，没有字幕条或对白字幕。'
 /** the standard lip-sync cue keeps its 说 (one per spoken segment) */
 const MOUTH_KEEP = '正脸朝镜头开口说一句短话'
 const HEAD_RE = /^(竖屏9:16(?:，[\d.]+秒单镜)?。)/
 
-/** 竖屏9:16，N秒单镜。 → 竖屏9:16，N秒单镜。实拍画面，无字幕。 (first line, once) */
+/** 竖屏9:16，N秒单镜。 → 竖屏9:16，N秒单镜。实拍画面。 (first line, once) */
 export function withFirstLineNoText(prompt: string): string {
-  const lines = prompt.split('\n')
-  if (!HEAD_RE.test(lines[0]) || lines[0].includes(FIRST_LINE_NO_TEXT)) return prompt
+  let text = (prompt || '').split(LEGACY_FIRST_LINE_NO_TEXT).join(FIRST_LINE_NO_TEXT)
+  const lines = text.split('\n')
+  if (!HEAD_RE.test(lines[0]) || lines[0].includes(FIRST_LINE_NO_TEXT)) return text
   lines[0] = lines[0].replace(HEAD_RE, `$1${FIRST_LINE_NO_TEXT}`)
   return lines.join('\n')
 }
@@ -125,7 +128,7 @@ export function scrubEmptyStyle(prompt: string): { prompt: string; notes: string
 }
 
 /** drawable lines checked by the empty-shot gate */
-const GATE_SKIP = /^(?:风格|限制|景别|光线)[：:]|^画面中没有任何文字|^画面下方三分之一/
+const GATE_SKIP = /^(?:风格|限制|景别|光线)[：:]|^画面中没有任何文字|^画面只呈现人物|^画面下方三分之一/
 /** person words (mirrors shotAnnotate PERSON_RE, without importing it) */
 const GATE_PERSON = /(?<!其)他|她|少年|少女|男生|女生|男人|女人|男孩|女孩|学生|有人/
 /** empty shot gate: person / acting tokens in the final prompt (exit-4 class; also a render hold) */

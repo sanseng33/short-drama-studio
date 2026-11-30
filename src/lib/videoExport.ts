@@ -10,6 +10,7 @@ import { buildAssetContract, type AssetContract } from './assetFeed'
 import { factsForShotPrompts, tierSettingFactsForPrompt, type SettingFactsByTier } from './settingFacts'
 import { buildShotStateExportPack, type ShotStateExportOptions, type ShotStateExportPack } from './shotState/export'
 import { exportStartFrameStill, type StartFrameStill } from './startFrameStill'
+import { alignBlockingHint } from './stability'
 
 export const VIDEO_PIPELINE_SCHEMA = 'short-drama-studio/video-pipeline@1'
 /** Dialogue pacing: Chinese chars (CJK + alnum) per second */
@@ -25,6 +26,16 @@ export interface VideoPipelineShot {
   /** onscreen characters only */
   characterIds: string[]
   prompt: string
+  /**
+   * Optional cfg>1 side channel. The receiver that reads only `prompt` at cfg 1 ignores this.
+   * `prompt` stays complete without it. Omitted when the shot is promptLocked.
+   */
+  negativePrompt?: string
+  /**
+   * Opt-in fidelity. When true, export does not split on 随后/然后, does not append a timeline,
+   * and does not add life-motion boilerplate. Default export (the field absent or false) is unchanged.
+   */
+  promptLocked?: boolean
   visual: string
   action: string
   durationSec: number
@@ -189,7 +200,7 @@ export interface VideoPipelineWarning {
   episode: number
   shotId?: string
   characterId?: string
-  code: 'dialogue_too_long' | 'segment_duration' | 'duration_remainder' | 'episode_duration_mismatch' | 'start_frame_conflict' | 'scene_decor_conflict' | 'speaker_unresolved' | 'speaker_offlist' | 'multi_character_shot' | 'character_missing_costume' | 'character_missing_prop' | 'time_conflict' | 'style_mismatch' | 'setting_fact_gap' | 'stiff_camera_run' | 'acting_speech_only' | 'style_drift' | 'voice_missing' | 'cast_consistency' | 'asset_refset_missing' | 'asset_plate_missing' | 'asset_ref_file_missing' | 'asset_scene_id_missing' | 'asset_character_id_duplicate' | 'asset_reference_conflict' | 'asset_hash_unverified' | 'asset_binding_unused' | 'asset_costume_placeholder' | 'asset_costume_divergence' | 'asset_hidden_face_unqualified' | 'asset_hidden_face_unverified' | 'delayed_entry_split' | 'delayed_entry_split_untimed' | 'delayed_entry_duration_below_min' | 'delayed_entry_duration_extended'
+  code: 'dialogue_too_long' | 'segment_duration' | 'duration_remainder' | 'episode_duration_mismatch' | 'start_frame_conflict' | 'scene_decor_conflict' | 'speaker_unresolved' | 'speaker_offlist' | 'multi_character_shot' | 'character_missing_costume' | 'character_missing_prop' | 'time_conflict' | 'style_mismatch' | 'setting_fact_gap' | 'stiff_camera_run' | 'acting_speech_only' | 'style_drift' | 'voice_missing' | 'cast_consistency' | 'asset_refset_missing' | 'asset_plate_missing' | 'asset_ref_file_missing' | 'asset_scene_id_missing' | 'asset_character_id_duplicate' | 'asset_reference_conflict' | 'asset_hash_unverified' | 'asset_binding_unused' | 'asset_costume_placeholder' | 'asset_costume_divergence' | 'asset_hidden_face_unqualified' | 'asset_hidden_face_unverified' | 'delayed_entry_split' | 'delayed_entry_split_untimed' | 'delayed_entry_duration_below_min' | 'delayed_entry_duration_extended' | 'blocking_contradiction' | 'lip_sync'
   message: string
 }
 
@@ -665,8 +676,8 @@ function buildShotSegs(
   const onscreen0 = shotCharacterIds(s, chars)
   const shotVoice = mapNamesToIds(s.voiceOnly, chars)
   const actionX = extractSfx(cleanField(s.action))
-  // Delayed-entry pre/post already own the time cut; do not re-split on 随后/然后 inside the original action.
-  const actions = s.delayedEntrySplit ? [actionX.text] : splitActions(actionX.text)
+  // Delayed-entry pre/post already own the time cut; a locked prompt is not split on 随后/然后.
+  const actions = s.delayedEntrySplit || s.promptLocked ? [actionX.text] : splitActions(actionX.text)
   const sysIds = new Set(chars.filter(isSystemCharacter).map((c) => c.id))
   const sysNames = chars.filter(isSystemCharacter).flatMap((c) => [c.name, c.baseName || ''].filter(Boolean))
   // explicit overlayText entries: strip `系统小转：` prefix, then keep literal UI text only
@@ -832,6 +843,7 @@ export function isActingSpeechOnly(action: string, dialogue: string): boolean {
 }
 
 function partPrompt(base: string, origAction: string, sg: Seg, changedTime: boolean): string {
+  if (sg.shot.promptLocked) return (base || '').trim()
   let p = stripCue(extractSfx(base).text)
   if (sg.actionSplit) {
     if (origAction && p.includes(origAction)) p = p.split(origAction).join(sg.action)
@@ -854,7 +866,7 @@ const NIGHT_MARK = /(晚上|深夜|夜里|半夜|今晚|夜晚|夜$|^夜)/
 const NIGHT_PROMPT = /(夜戏|夜景|深夜|夜色|夜空)/
 
 /** generator P0 hints → pack fields (name keys → character ids); a shot split into segments: start state on the first, end state on the last */
-function generatorHints(s: Shot, chars: Character[], idx: number, total: number): Partial<VideoPipelineShot> {
+function generatorHints(s: Shot, chars: Character[], idx: number, total: number): { hints: Partial<VideoPipelineShot>; conflicts: string[] } {
   const idOf = (k: string) => chars.find((c) => c.id === k)?.id || chars.find((c) => c.name === k)?.id || chars.find((c) => c.baseName === k)?.id || k
   const ids = <T,>(o: Record<string, T> | undefined): Record<string, T> | undefined =>
     o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).map(([k, v]) => [idOf(k), v])) : undefined
@@ -867,16 +879,22 @@ function generatorHints(s: Shot, chars: Character[], idx: number, total: number)
   const blRaw = s.blocking && typeof s.blocking === 'object'
     ? Object.fromEntries(Object.entries(s.blocking).map(([k, v]) => [k, ['positions', 'facing', 'holding'].includes(k) ? ids(v as Record<string, unknown>) : v]))
     : undefined
-  const bl = blRaw ? trimBlockingToPresent(blRaw as Record<string, unknown>, present) : undefined
+  const trimmed = blRaw ? trimBlockingToPresent(blRaw as Record<string, unknown>, present) : undefined
+  const aligned = alignBlockingHint(st as Record<string, { pos?: unknown; hands?: unknown }> | undefined, trimmed || undefined)
+  const bl = aligned.blocking
   return {
-    ...(st ? { startState: st as never } : {}),
-    ...(en ? { endState: en as never } : {}),
-    ...(s.cameraSide ? { cameraSide: s.cameraSide as never } : {}),
-    ...(s.eyeline ? { eyeline: ids(s.eyeline) as never } : {}),
-    ...(s.voiceMode ? { voiceMode: s.voiceMode } : {}),
-    ...(s.realm ? { realm: s.realm } : {}),
-    ...(bl ? { blockingHint: bl } : {}),
-    ...(s.lighting && typeof s.lighting === 'object' ? { lightingHint: s.lighting } : {}),
+    conflicts: aligned.conflicts,
+    hints: {
+      ...(st ? { startState: st as never } : {}),
+      ...(en ? { endState: en as never } : {}),
+      ...(s.cameraSide ? { cameraSide: s.cameraSide as never } : {}),
+      ...(s.eyeline ? { eyeline: ids(s.eyeline) as never } : {}),
+      ...(s.voiceMode ? { voiceMode: s.voiceMode } : {}),
+      ...(s.realm ? { realm: s.realm } : {}),
+      ...(s.promptLocked ? { promptLocked: true } : {}),
+      ...(bl ? { blockingHint: bl } : {}),
+      ...(s.lighting && typeof s.lighting === 'object' ? { lightingHint: s.lighting } : {}),
+    },
   }
 }
 
@@ -909,21 +927,7 @@ export function buildVideoPipelineExport(project: Project, opts: VideoPipelineOp
         })
       }
     }
-    // soft: ≥3 consecutive shots whose camera is only 固定机位 (+ little else)
-    let fixedRun = 0
-    for (const s of list) {
-      if (isStiffFixedCamera(s.camera || '')) {
-        fixedRun++
-        if (fixedRun === 3) {
-          warnings.push({
-            episode: ep,
-            shotId: s.id,
-            code: 'stiff_camera_run',
-            message: '连续 ≥3 镜运镜几乎只有固定机位',
-          })
-        }
-      } else fixedRun = 0
-    }
+    // Fixed cameras are the default. The old stiff_camera_run warning fought that default, so it is no longer emitted.
     const current = new Map<string, string>()
     let segs: Seg[] = list.flatMap((s) => buildShotSegs(ep, s, chars, current))
     const rawTotal = list.reduce((a, s) => a + (Number(s.durationSec) || 0), 0)
@@ -1034,7 +1038,18 @@ export function buildVideoPipelineExport(project: Project, opts: VideoPipelineOp
         ...(s.splitPlannedDurationSec != null ? { splitPlannedDurationSec: s.splitPlannedDurationSec } : {}),
         ...(s.splitUntimed ? { splitUntimed: true } : {}),
         ...(multi ? { segment: { index: idx, total: group.length, parentId: s.id } } : {}),
-        ...generatorHints(s, chars, idx, group.length),
+        ...(() => {
+          const hinted = generatorHints(s, chars, idx, group.length)
+          if (hinted.conflicts.length) {
+            warnings.push({
+              episode: ep,
+              shotId: id,
+              code: 'blocking_contradiction',
+              message: `blockingHint 与 startState 不一致，已按 startState 派生：${hinted.conflicts.join('；')}`,
+            })
+          }
+          return hinted.hints
+        })(),
       })
       if (sg.dialogue && sg.need > sg.u)
         warnings.push({

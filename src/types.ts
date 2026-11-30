@@ -192,6 +192,11 @@ export interface Shot {
   camera: CameraMove
   emotion: string
   seedancePrompt: string
+  /**
+   * Opt-in. When true, export keeps this shot's prompt: no action split, no appended timeline,
+   * no life-motion boilerplate. Absent or false keeps the official export path.
+   */
+  promptLocked?: boolean
   groupNote?: string
   refImage?: string
   /** Characters appearing in this shot (values are characters[].id) */

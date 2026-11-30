@@ -29,6 +29,7 @@ import { ABSTRACT_PERF_NOTE, dropRepeatedTimeLead, rewriteAbstractPerformance, T
 import { visibleForEmotion } from '../src/lib/emotionVisual'
 import { BAND_NEGATIVE, carrySegmentSubjects, emptyShotRisks, FIRST_LINE_NO_TEXT, rewriteCaptionWords, scrubEmptyStyle, speechChars, withFirstLineNoText } from '../src/lib/renderHygiene'
 import { isPropNegLine, qualifyTextProps } from '../src/lib/textProps'
+import { DECORATIVE_LIGHT_BAN } from '../src/lib/pictureRules'
 
 let pass = 0
 const t = (name: string, fn: () => void) => {
@@ -332,7 +333,7 @@ t('multi-person subject: each character from their own look + outfit for their w
   const e = annotateShots(pack([SH({ id: 'two', characterIds: ['a1', 'b1'], prompt: '竖屏9:16。主体：少年，灰色连帽卫衣；另一人：少年，灰色连帽卫衣。镜头：中景。' }), SH({ id: 'one' })], pc))
   const sub = e.shots[0].prompt.match(/主体：[^\n]*/)![0]
   assert.ok(sub.split('；')[1].includes('黑色短夹克') && !sub.split('；')[1].includes('卫衣'), sub)
-  assert.ok(e.shots[1].prompt.includes('主体：17岁东亚少年，米白夹克。'), 'solo subject untouched')
+  assert.ok(e.shots[1].prompt.includes('米白夹克') && e.shots[1].prompt.includes('短黑发'), e.shots[1].prompt)
 })
 
 t('contradictions: 无人物 / 空镜 dropped when people are on screen, person words dropped in empty shots, noted', () => {
@@ -1256,8 +1257,9 @@ if (existsSync(FIX)) {
     const r = renderPrompt(EMPTY_SRC, 'empty', EMPTY_CTX)
     assert.ok(!/挑眉|下巴/.test(r.prompt), r.prompt)
     assert.ok(r.prompt.includes('风格：真人实拍质感，真实运动速度。'), r.prompt)
-    assert.ok(r.prompt.includes('限制：无任何文字、字幕'), r.prompt)
-    assert.ok(r.prompt.includes('禁止金色火花、星芒、魔法粒子、发光粒子、彩色或红色光渗漏、装饰性光斑与装饰性光效'), r.prompt)
+    assert.ok(!r.prompt.includes('无任何文字、字幕'), r.prompt)
+    assert.ok(r.prompt.includes(DECORATIVE_LIGHT_BAN), r.prompt)
+    assert.ok(!r.prompt.includes('禁止金色火花') && !r.prompt.includes('禁止二次元漫画脸'), r.prompt)
     assert.ok(!r.prompt.includes('须有呼吸、眨眼'), r.prompt)
     assert.ok(r.prompt.includes('无人物'), 'the no-person negation stays')
     assert.deepEqual(emptyShotRisks(r.prompt), [])

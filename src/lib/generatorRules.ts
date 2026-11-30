@@ -3,7 +3,7 @@
  * the self-check that validates an episode's raw LLM storyboard before it is accepted (failures are fed back to the
  * LLM as a repair prompt). Generic only — no show data. The repack gates stay the final validation.
  */
-import { DEFAULT_DIALOGUE_PAD, dialogueNeedSec, SHOT_TARGET_SEC } from './dialogueTiming'
+import { DEFAULT_DIALOGUE_PAD, DIALOGUE_MOUTH_OPEN_RESERVE_SEC, dialogueNeedSec, SHOT_TARGET_SEC } from './dialogueTiming'
 import { isVisibleAction } from './actionDensity'
 import { locationNamer, normalizeLocation } from './locationNorm'
 import { normRealm, realmOfText } from './realm'
@@ -39,11 +39,14 @@ export function complianceBlock(p: { secondsPerEp: number; locations?: string[] 
 - 长相相似的不同人物（角色的 lookalikeOf）出现时，visual 必须写出两人的区分特征（年龄感/发型/服装），绝不只写「他」；同一人的造型变体（梦中/现实等）按剧情写对应变体全名。
 - 场景分组：同一地点的镜头连续排完再换地点，本集最多换 ${MAX_LOCATION_CHANGES} 次地点，禁止 A→B→A 来回切（交叉剪辑只在剧情必须时用，且每段至少 3 镜）。
 - 换地点或换时间（白天/夜）后的第一镜：establishing=true，景别用远景/全景交代环境，carryFromPrev=false；同地点同时间的后续镜头 carryFromPrev=true。
-- 起止状态：每个有人物的镜头必须给 startState/endState（画面内每个角色的 pos/facing/pose/gaze/hands）；carryFromPrev=true 时本镜 startState 与上一镜 endState 完全一致，姿势/手持物的变化必须在时间轴里有对应动作；被下一镜承接的镜头最后约 1 秒只保持姿态。
+- 起止状态：每个有人物的镜头必须给 startState/endState（画面内每个角色的 pos/facing/pose/gaze/hands）；carryFromPrev=true 时本镜 startState 与上一镜 endState 完全一致，姿势/手持物的变化必须在时间轴里有对应动作。blocking 的左右和手持跟 startState 走，不要另写一套。被下一镜承接时，末段不要再起一个新的大动作，也不要把结尾写成定格。
 - 站位与机位：每场第一镜给 blocking（左右站位、朝向、门窗在哪侧、谁拿什么），本场人物不换边；每镜给 cameraSide（master/A/B）与 eyeline，A 与 B 之间必须隔一个 master 镜（否则越轴）。
 - 一场一套光：每场第一镜给 lighting（key 主光方向、soft 软硬、temp 冷暖），同场每镜光线一致。
-- 台词 voiceMode：onscreen / inner / offscreen；inner 与 offscreen 时画面人物嘴唇闭合，同时必须有生命感微动（呼吸、眨眼、肩线、重心或手指），禁止整段静止，并写入 seedancePrompt 的「限制：」硬约束，不要只写在 action 或时间轴。无对白且非 inner/offscreen 的镜头不要写「嘴唇闭合不说话」；若写了必须同时写微动。
-- 每镜 seedancePrompt 的「限制：」必须包含：${DECORATIVE_LIGHT_BAN}。有人物的镜头还要把「${LIFE_MOTION_HARD_CONSTRAINT}」写进同一条「限制：」。
+- 台词 voiceMode：onscreen / inner / offscreen；inner 与 offscreen 时画面人物嘴唇闭合，同时有生命感微动（呼吸、眨眼、肩线、重心或手指），并写入 seedancePrompt 的「限制：」正面句子，不要只写在 action 或时间轴。无对白且非 inner/offscreen 的镜头不要写「嘴唇闭合不说话」；若写了必须同时写微动。
+- 对白镜在 4 字/秒和 ${DEFAULT_DIALOGUE_PAD.headSec + DEFAULT_DIALOGUE_PAD.tailSec} 秒余量之外，再把约 ${DIALOGUE_MOUTH_OPEN_RESERVE_SEC} 秒开口前的时间算进 durationSec，这段是准备开口，不要写成定格。
+- 每镜 seedancePrompt 的「限制：」只写能被画出来的正面句子，必须包含：${DECORATIVE_LIGHT_BAN}。有人物的镜头还要把「${LIFE_MOTION_HARD_CONSTRAINT}」写进同一条「限制：」。不要把否定禁令或「画面无字幕」写进 prompt。
+- 运镜默认固定机位。运动只在有戏剧理由时写成一次单向缓推或缓拉，并与固定时段分开。同框两人默认过肩或一人背身，只有正在说话或变化的人露正脸。
+- 近景、特写、中近景只写脸、头发和领口，不写全身服装，不写房间陈设。主体句带上 visualLock 的静态外观，单人镜也要写。
 - visual、action、seedancePrompt 的画面散文只写角色的去括号显示名。不要写「（梦中）」「（梦里）」「（回忆）」「（闪回）」「（现实）」这种括号；角色表、characters、台词说话人、wardrobe 键、startState/screenPos/endState 的键仍用变体全名。
 - action 或时间轴含转头、转身、伸手、张嘴，或「视线越过 / 望向深处」这类会带动转头的视线时，「限制：」必须包含：${TURN_STABILITY_CONSTRAINT}。近景、特写、中近景里把大的暗示性转头改成眼睛小幅移动、头基本不动。
 - 短镜（durationSec ≤ 6）的 action 最多保留 3 个动作或微动作，不要堆一长串互相抢戏的微节拍；呼吸、眨眼、肩线与手部微动仍写在「限制：」里。

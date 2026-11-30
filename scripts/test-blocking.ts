@@ -184,7 +184,7 @@ t('multi-cast: generator blocking positions seed the scene sides', () => {
 
 t('generator: prompt + compliance block carry the P0 fields; self-check finds stateJump / axisCross / lighting / missing state', () => {
   for (const k of ['startState', 'endState', 'cameraSide', 'eyeline', 'voiceMode', 'blocking', 'lighting']) assert.ok(STORYBOARD_SYSTEM.includes(k), k)
-  assert.ok(/先写站位/.test(STORYBOARD_SYSTEM) && /最后约 1 秒只保持姿态/.test(STORYBOARD_SYSTEM))
+  assert.ok(/先写站位/.test(STORYBOARD_SYSTEM) && !/最后约 1 秒只保持姿态/.test(STORYBOARD_SYSTEM) && /也不要把结尾写成定格/.test(STORYBOARD_SYSTEM))
   const cb = complianceBlock({ secondsPerEp: 75 })
   assert.ok(cb.includes('startState') && cb.includes('cameraSide') && cb.includes('lighting') && cb.includes('voiceMode'))
   const st = (pose: string) => ({ 甲: { pos: 'left', facing: 'right', pose, gaze: 'front', hands: '空手' } })

@@ -20,6 +20,7 @@ import { applyBeatMode, type BeatModeOptions, type BeatOverrides } from './beatP
 import { applyCrossCutSplit } from './crosscutSplit'
 import { annotateShots } from './shotAnnotate'
 import { applyPictureConstraints, axisNeedsHiddenFaceLimit, softenSharpProfile, stripRealmLabels } from './pictureRules'
+import { lipSyncFindings, mergeNegativePrompt, stripPositiveBans } from './stability'
 import { applyCastConsistency } from './castConsistency'
 import { assignRealms } from './realm'
 import type { RhythmOptions } from './rhythm'
@@ -50,10 +51,10 @@ export interface PostProcessOptions {
 
 export const SEGMENT_MIN_SEC = 5
 export const SEGMENT_MAX_SEC = 9
-export const NO_BADGE_CONSTRAINT = '服装无任何标志、校徽、刺绣字样'
+export const NO_BADGE_CONSTRAINT = '服装只有布料、剪裁与颜色'
 export const OFFSCREEN_VOICE_CONSTRAINT = '画外人声的来源不出镜，画面只出现指定角色'
-/** Hard no-glyph ban: the model paints dialogue / UI as on-screen text otherwise. */
-export const NO_GLYPH_CONSTRAINT = '画面禁止出现任何字幕、汉字、字母、数字、Logo、系统面板文字'
+/** Picture line for talking shots: the frame shows people and the set; UI text stays in overlay. */
+export const NO_GLYPH_CONSTRAINT = '画面只呈现人物、场景与表演'
 /** Dialogue substrings shorter than this are not stripped (avoid eating names / common words). */
 export const DIALOGUE_LEAK_MIN = 4
 
@@ -487,7 +488,7 @@ function mergeUnit(shots: VideoPipelineShot[], minSec: number, maxSec: number, n
     const s = shots[0]
     // Delayed-entry pre/post must not be silently extended to SEGMENT_MIN_SEC
     // (e.g. 3.5+3.5 of a 7s source becoming 5+5=10). Duration policy is explicit in delayedEntrySplit.
-    if (s.delayedEntrySplit) return s
+    if (s.delayedEntrySplit || s.promptLocked) return s
     const d = s.durationSec < minSec ? minSec : s.durationSec
     // leave sceneId unset — applySceneContinuity assigns with episode place fall-forward
     return d === s.durationSec ? s : { ...s, durationSec: d, prompt: s.prompt.replace(/时间轴[：:][^。]*。/g, '') }
@@ -645,6 +646,10 @@ export function postProcessExportWithStats(
   // 1) per-shot sanitize
   let shots: VideoPipelineShot[] = exp.shots.map((s0) => {
     const s: VideoPipelineShot = { ...s0 }
+    if (s.promptLocked) return s
+    const stripped = stripPositiveBans(s.prompt || '')
+    s.prompt = stripped.prompt
+    s.negativePrompt = mergeNegativePrompt(s.negativePrompt, stripped.lifted)
     // off-list bit-part speaker → off-screen voice, not depicted
     const offlist = Boolean(s.dialogue && !s.speaker && s.speakerName)
     let prompt = s.prompt || ''
@@ -739,7 +744,7 @@ export function postProcessExportWithStats(
             picture: `${m.visual || ''}\n${p}`,
           })
         }
-        merged.push({ ...m, prompt: p })
+        merged.push({ ...m, prompt: m.promptLocked ? m.prompt : p })
       }
     }
     shots = merged
@@ -805,6 +810,7 @@ export function postProcessExportWithStats(
     : factsForShotPrompts(settingFacts)
   // scene continuity (sceneId / sceneLabel / carryFromPrev) — after merge so ids are final
   const withScene = applySceneContinuity(shots).map((s, i, arr) => {
+    if (s.promptLocked) return s
     if (s.carryFromPrev) {
       // Keep character.costume in the cast list; only stop re-locking pack wardrobe in the shot prompt.
       return { ...s, prompt: addConstraint(s.prompt || '', CARRY_WARDROBE_CONSTRAINT) }
@@ -816,10 +822,20 @@ export function postProcessExportWithStats(
     }
     return s
   }).map((s) => {
+    if (s.promptLocked) return s
     // final guard (merge / carry may have re-assembled text): no dialogue substring in prompt
     const clean = stripDialogueFromPrompt(s.prompt || '', s)
     return clean === s.prompt ? s : { ...s, prompt: clean }
   })
+  for (const s of withScene) {
+    if (s.promptLocked) continue
+    if (!s.negativePrompt) s.negativePrompt = mergeNegativePrompt(undefined, [])
+  }
+  for (const s of withScene) {
+    for (const f of lipSyncFindings(s)) {
+      push({ episode: s.episode, shotId: s.id, code: 'lip_sync', message: f.detail })
+    }
+  }
   const result: VideoPipelineExport = {
     ...exp,
     project: { ...exp.project, settingFacts, settingFactsByTier, settingFactsForPrompt },

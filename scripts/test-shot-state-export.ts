@@ -2,7 +2,7 @@
  * shot-state 显式 opt-in 导出（buildVideoPipelineExport / projectToMarkdown / seedancePack）验收。
  * 不联网，不执行 shell。默认导出的三个 sha256 是固定期望值。
  * 流水线哈希包含导出时写入「限制：」的默认画面条款。
- * HASH_PIPELINE 随这条通道更新：装饰光禁令现在还包括发光粒子、彩色或红色光渗漏、装饰性光斑（仍含金色火花、星芒、魔法粒子、装饰性光效）。
+ * HASH_PIPELINE 随「限制：」通道更新：现在是正面光感句，另有可选 negativePrompt，规格版本仍是 0.1.0。
  * Markdown / Seedance 哈希钉住分镜里存的提示词，不要为了过测去改那两个期望值。 */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -154,7 +154,7 @@ const invalidatedDoc = (): ShotStateDoc => {
 
 // ---------------- A. 默认兼容哈希 ----------------
 
-const HASH_PIPELINE = '1ebaa394b0b36925d9d64350ce5fcfed7e9305f482e8a7bf2b69557b4dddd410'
+const HASH_PIPELINE = '288fc4f50f4f28c95a3f165f744cb02cf64bfe62723c95cf385f8116625c4fff'
 const HASH_MARKDOWN = '80dcf88fe3a1156ce831dad490a7c428b7f11a355ffe1aaf59561373303e690e'
 const HASH_SEEDANCE = 'da81142d09d881c8945a78d12e042c6607a370a94524db1edeb0c86d3f20fcc1'
 

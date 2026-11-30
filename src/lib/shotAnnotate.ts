@@ -30,6 +30,7 @@ import { isPropNegLine, qualifyTextProps, textPropNote } from './textProps'
 import {
   ACTING_RE,
   BAND_NEGATIVE,
+  LEGACY_BAND_NEGATIVE,
   carrySegmentSubjects,
   dropRepeatedTimeLead,
   EMPTY_SCRUB_NOTE,
@@ -42,6 +43,7 @@ import {
   stripFirstLineNoText,
   withFirstLineNoText,
 } from './renderHygiene'
+import { isTightFraming, missingIdentityClauses } from './stability'
 import { autoVoices, withCharacterIdentity, withCharacterVoices, withLineVoices, type VoiceSpec } from './voice'
 import { baseWardrobeStateFromCard, parseExplicitWardrobeRefConstraints, type WardrobeRefConstraint } from './wardrobeConstraint'
 
@@ -281,8 +283,9 @@ export function timedDialogueLines(s: VideoPipelineShot, chars: WardrobeMeta[] =
 
 // ---------------- final prompt rules (every shot) ----------------
 
-/** fixed last line of every shot prompt */
-export const NO_TEXT_CONSTRAINT = '画面中没有任何文字、字幕、标志、水印或标签。'
+/** fixed last line of every shot prompt: what the frame shows, not a ban */
+export const NO_TEXT_CONSTRAINT = '画面只呈现人物、陈设与光影。'
+export const LEGACY_NO_TEXT_CONSTRAINT = '画面中没有任何文字、字幕、标志、水印或标签。'
 export const CLOSEUP_CAMERA = '近景（胸口以上），正脸或三分之二侧脸'
 /** angle / composition words that pull a dialogue close-up into a side or half-body shot */
 export const HALF_BODY_ANGLE_WORDS = ['侧打', '侧拍', '侧身', '侧面', '侧向', '侧脸', '半侧', '斜侧', '半身', '过肩', '越肩', '背面', '背影', '背对']
@@ -302,9 +305,10 @@ const SPEED_TAG_WORDS: Record<string, string> = { 快: '动作利落快速', 慢
 export function stripRenderLines(prompt: string): string {
   return stripFirstLineNoText(prompt || '')
     .split('\n')
-    .filter((l) => !l.startsWith('景别：') && l.trim() !== NO_TEXT_CONSTRAINT && l.trim() !== BAND_NEGATIVE && l.trim() !== LIFE_MOTION_CONSTRAINT && !isPropNegLine(l))
+    .filter((l) => !l.startsWith('景别：') && l.trim() !== NO_TEXT_CONSTRAINT && l.trim() !== LEGACY_NO_TEXT_CONSTRAINT && l.trim() !== BAND_NEGATIVE && l.trim() !== LEGACY_BAND_NEGATIVE && l.trim() !== LIFE_MOTION_CONSTRAINT && !isPropNegLine(l))
     .join('\n')
     .replace(new RegExp(NO_TEXT_CONSTRAINT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '')
+    .replace(new RegExp(LEGACY_NO_TEXT_CONSTRAINT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '')
     .trimEnd()
 }
 
@@ -368,7 +372,7 @@ export function normalizeCamera(cam: string, framing: Framing, onscreen: number)
 
 const NO_PERSON_RE = /无人物|空镜|没有人物|无人入画|不见人影|画面中无人/
 const PERSON_RE = /(?<!其)他|她|少年|少女|男生|女生|男人|女人|男孩|女孩|学生|有人|人物|神情|表情|眼神|嘴角|开口|说话/
-const PROTECTED_LINE = /^(?:风格|限制|光线|景别)[：:]|^画面中没有任何文字/
+const PROTECTED_LINE = /^(?:风格|限制|光线|景别)[：:]|^画面中没有任何文字|^画面只呈现人物/
 const GARMENT_WORDS = /夹克|卫衣|校服|衬衫|西装|T恤|外套|连衣裙|毛衣|风衣|大衣|睡衣|背心|制服|围裙|运动服|裙|裤|鞋/
 const LOGO_PART = /校徽|标志|logo|Logo|LOGO|刺绣|印字|字样|胸标/
 
@@ -526,6 +530,10 @@ export interface RenderContext {
   offscreen?: boolean
   /** Shot action, so a turn that is not repeated in the prompt still reaches 「限制：」. */
   action?: string
+  /** Near / close-up: identity lock only, no full-body costume and no 环境陈设 line. */
+  tight?: boolean
+  /** Reviewed prompt: do not inject an identity line. */
+  promptLocked?: boolean
 }
 
 /**
@@ -551,6 +559,32 @@ export function renderPrompt(prompt: string, framing: Framing, ctx?: RenderConte
   p = dm.prompt
   notes.push(...dm.notes)
   const n = ctx ? ctx.onscreen.length : framing === 'empty' ? 0 : 1
+  if (ctx && n === 1 && !ctx.promptLocked) {
+    const one = ctx.chars.find((c) => c.id === ctx.onscreen[0])
+    if (one) {
+      const missing = missingIdentityClauses(p, one)
+      const alreadyDressed = /夹克|卫衣|校服|衬衫|西装|T恤|外套|连衣裙|毛衣|风衣|大衣|睡衣|背心|制服|围裙|运动服/.test(p)
+      if (!ctx.tight && !alreadyDressed) {
+        const wear = String(one.costumePrompt || one.costume || '').split(/[，,；;]/)[0]?.trim() || ''
+        if (wear.length >= 2 && !/校徽|logo|刺绣|字样/i.test(wear) && !p.includes(wear)) missing.push(wear)
+      }
+      if (missing.length) {
+        const add = missing.join('，')
+        if (/主体[：:]/.test(p)) {
+          p = p.replace(/主体[：:]([^。\n]*)/, (_m, body: string) => {
+            const b = body.replace(/[，,\s]+$/g, '').trim()
+            return `主体：${b ? `${b}，` : ''}${add}`
+          })
+        } else {
+          const lines = p.split('\n')
+          lines.splice(Math.min(1, lines.length), 0, `主体：${add}。`)
+          p = lines.join('\n')
+        }
+        notes.push(`身份锁写入主体：${add}`)
+      }
+      if (ctx.tight) p = p.replace(/环境陈设\s*[：:][^。\n]*。?/g, '')
+    }
+  }
   if (ctx && n >= 2) {
     p = p.replace(/主体[：:][^。\n]*。?/, (old) => {
       const r = multiSubjectLine(ctx.onscreen, ctx.wardrobeState, ctx.chars, old)
@@ -799,6 +833,19 @@ export function annotateShots(exp: VideoPipelineExport, opts: { speechRate?: Par
     shots: e.shots.map((s, i) => {
       const framing = framingOf(s, chars)
       const onscreen = onscreenCast(s, chars)
+      if (s.promptLocked) {
+        const lockedOut: VideoPipelineShot = {
+          ...s,
+          framing,
+          wardrobeState: ws[i],
+          seed: shotSeed(pid, s.id),
+          dialogueLines: withDelivery(withLineVoices(timedDialogueLines(s, chars, opts.speechRate), e.characters, extraVoices, auto), s.beatDelivery || []),
+          audio: s.audio ?? null,
+          prompt: s.prompt,
+        }
+        delete lockedOut.renderReview
+        return lockedOut
+      }
       const r = renderPrompt(s.prompt, framing, {
         onscreen,
         wardrobeState: ws[i],
@@ -806,6 +853,8 @@ export function annotateShots(exp: VideoPipelineExport, opts: { speechRate?: Par
         voiceMode: s.voiceMode,
         offscreen: Boolean(s.speakerOffscreen || (s.dialogueLines?.length && s.dialogueLines.every((l) => l.voiceOnly))),
         action: s.action,
+        tight: isTightFraming(s.size, s.camera),
+        promptLocked: false,
       })
       const cc = s.castCorrection
       if (cc) {

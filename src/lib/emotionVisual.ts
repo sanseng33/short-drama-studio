@@ -51,7 +51,7 @@ const mask = (s: string) =>
 const unmask = (s: string) => s.replace(/[\ue300-\ue3ff]+/g, (m) => CONTEXTUAL_EMOTION[m.charCodeAt(0) - 0xe300].slice(0, m.length))
 
 /** lines never touched (style / limits / framing / fixed no-text) */
-const KEEP_LINE = /^(?:风格|限制|景别)[：:]|^画面中没有任何文字/
+const KEEP_LINE = /^(?:风格|限制|景别)[：:]|^画面中没有任何文字|^画面只呈现人物/
 
 export interface TextRewrite {
   kind: 'emotion' | 'inner' | 'quote' | 'voice' | 'hold'

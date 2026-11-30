@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import {
   applyBeatMode,
   BEAT_HEADER,
+  BEAT_LIMIT,
   BEAT_MOUTH_CUE,
   BEAT_REALISM,
   buildBeatPrompt,
@@ -85,8 +86,8 @@ t('s1-24-like merged shot → header / 时间轴 / 快-慢-恢复常速 / footer
   assert.ok(p.includes(BEAT_MOUTH_CUE), 'p.includes(BEAT_MOUTH_CUE)')
   assert.ok(p.includes('全程只有他一人，不出现第二个人物'), "p.includes('全程只有他一人，不出现第二个人物')")
   assert.ok(/镜头：近景（胸口以上），轻微手持，最后一秒缓慢微推，不切镜。/.test(p), p)
-  assert.ok(p.includes(BEAT_REALISM) && !p.includes('自然肤质，') && p.includes('禁止二次元漫画脸'), "p.includes(BEAT_REALISM) && !p.includes('自然肤质，') && p.includ")
-  assert.ok(/限制：无任何文字、字幕、汉字、字母、数字、Logo；服装无标志、校徽、刺绣字样/.test(p), '/限制：无任何文字、字幕、汉字、字母、数字、Logo；服装无标志、校徽、刺绣字样/.test(p)')
+  assert.ok(p.includes(BEAT_REALISM) && !p.includes('自然肤质，') && !p.includes('禁止二次元漫画脸'), 'positive style, no anime-face ban')
+  assert.ok(p.includes(BEAT_LIMIT) && !/无任何文字、字幕/.test(p), p)
   assert.ok(p.includes('（无任何标志）'), "p.includes('（无任何标志）')")
 })
 
@@ -136,7 +137,7 @@ t('off-screen voice: 慢 but mouth closed, no lip-sync', () => {
   const slow = r.segments.filter((x) => x.speed === '慢')
   assert.equal(slow.length, 1)
   assert.equal(slow[0].lipSync, false)
-  assert.ok(r.prompt.includes('嘴唇闭合不说话'), "r.prompt.includes('嘴唇闭合不说话')")
+  assert.ok(r.prompt.includes('嘴唇闭合') && !r.prompt.includes('嘴唇闭合不说话') && !r.prompt.includes('禁止整段静止'), r.prompt)
   assert.ok(!r.prompt.includes('停住倾听'), 'off-screen cue must not freeze the body')
   assert.ok(/呼吸|眨眼|肩线|重心|微动/.test(r.prompt), 'off-screen cue keeps life motion')
   assert.ok(!r.prompt.includes('王阿姨'), 'bit-part name stripped')

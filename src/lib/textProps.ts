@@ -63,7 +63,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const ALL = TEXT_PROPS.flatMap((e) => e.names.map((n) => ({ n, e }))).sort((a, b) => b.n.length - a.n.length)
 const NOUN_RE = new RegExp(ALL.map((x) => esc(x.n)).join('|'), 'g')
 /** lines never qualified (style / limits / framing / fixed no-text / band negative) */
-const SKIP_LINE = /^(?:风格|限制|景别)[：:]|^画面中没有任何文字|^画面下方三分之一/
+const SKIP_LINE = /^(?:风格|限制|景别)[：:]|^画面中没有任何文字|^画面只呈现人物|^画面下方三分之一/
 /** lines where a prop is light / atmosphere only: listed in the negative line, not qualified */
 const LIGHT_LINE = /^光线[：:]/
 /** a screen used as a light source (屏幕的光 / 手机微光 / 屏幕冷光) */
