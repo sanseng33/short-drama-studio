@@ -393,8 +393,8 @@ t('默认 buildVideoPipelineExport 无 shotStateExport，字节含默认限制�
   assert.equal(exp.schema, 'short-drama-studio/video-pipeline@1')
   assert.equal(Object.prototype.hasOwnProperty.call(exp, 'shotStateExport'), false)
   const hex = createHash('sha256').update(JSON.stringify(exp)).digest('hex')
-  // Digest includes the default 限制 channel. Updated because that ban now also names 发光粒子, 彩色或红色光渗漏, and 装饰性光斑.
-  assert.equal(hex, 'b3109269f5b63f6139a3df7e3d886d1ca23eb08d579700829d5bd92383e14e79')
+  // Digest includes the positive 限制 sentence and the optional negativePrompt side channel.
+  assert.equal(hex, 'c631134122ee4c8f3ae0b512aed7c9eea7244f95a0bbc9f859466efdc7e20683')
 })
 
 console.log(`\n${pass} tests passed`)

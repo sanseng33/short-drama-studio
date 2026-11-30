@@ -31,7 +31,7 @@ export function clearMouthClause(c: string): { clause: string | null; changed: b
   return { clause: parts.length ? parts.join('、') : null, changed: true }
 }
 
-const PROTECTED = /^(?:主体|镜头|光线|风格|限制|景别)[：:]|^画面中没有任何文字|^竖屏/
+const PROTECTED = /^(?:主体|镜头|光线|风格|限制|景别)[：:]|^画面中没有任何文字|^画面只呈现人物|^竖屏/
 const BEAT_LINE = /^(\d+(?:\.\d+)?[–-]\d+(?:\.\d+)?秒[^：:]*[：:])(.*)$/
 
 function clearText(t: string, notes: string[]): string {

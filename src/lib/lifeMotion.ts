@@ -1,19 +1,18 @@
 /**
  * Closed-lips shots still need living micro-motion. Shared cue / constraint text, no show data.
  *
- * The hard constraint has to sit in the 「限制：」 sentence. Words in action / the timeline,
- * or this sentence tacked on after the picture, do not count: the video model treats 限制 as
- * the negative channel and ignores micro-motion that only appears on the action axis.
- * `hasLifeMotionCue` is a detector only — it must not be used to skip writing 限制.
+ * The life-motion sentence sits in 「限制：」 as something the model can paint. That channel
+ * is picture text, not a negative prompt. `hasLifeMotionCue` is a detector only — it must
+ * not be used to skip writing 限制.
  */
 
 /** Written into 「限制：」 when a shot already asks for closed lips, or is inner/offscreen. */
 export const LIFE_MOTION_CONSTRAINT =
-  '闭唇同时须有生命感微动：呼吸、眨眼、肩线、重心或手指仍在动，禁止整段静止'
+  '闭唇同时保持生命感微动：呼吸、眨眼、肩线、重心或手指仍有小幅动作'
 
-/** Offscreen / VO listen cue: keep lips closed, never freeze the body. Timeline wording, not a substitute for 限制. */
+/** Offscreen / VO listen cue: lips stay closed, the body keeps small motion. Timeline wording, not a substitute for 限制. */
 export const OFFSCREEN_LISTEN_CUE =
-  '画外有人说话，画面人物嘴唇闭合不说话，同时保持呼吸、眨眼、肩线或重心等生命感微动，禁止整段静止'
+  '画外传来人声，画面人物嘴唇闭合，同时保持呼吸、眨眼、肩线或重心的小幅微动'
 
 const LIFE_WORDS = /呼吸|眨眼|肩线|重心|手指|微动|眼神/
 
@@ -56,7 +55,7 @@ export function appendLimitClause(prompt: string, clause: string): string {
     const end = m.index + m[0].length
     return `${(prompt || '').slice(0, end).replace(/[，、,；;]+$/, '')}，${c}${(prompt || '').slice(end)}`
   }
-  const base = prompt || ''
+  const base = (prompt || '').replace(/\s+$/, '')
   return `${base}${base && !/[。.]$/.test(base) ? '。' : ''}限制：${c}。`
 }
 

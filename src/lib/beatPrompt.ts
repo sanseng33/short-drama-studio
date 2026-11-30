@@ -26,6 +26,7 @@ export const PERFORMANCE_NOTE = '表演规则：'
 import { clearMouthClause, MOUTH_BLOCK_RE } from './mouthOcclusion'
 import { DEFAULT_DIALOGUE_PAD, dialogueNeedSec, dialogueSegmentNeeds, SHOT_TARGET_SEC, type DialoguePad, type SpeechRate } from './dialogueTiming'
 import { axisNeedsHiddenFaceLimit, pictureConstraintClauses, softenSharpProfile, stripRealmLabels } from './pictureRules'
+import { isTightFraming } from './stability'
 
 export type BeatMode = 'off' | 'speed'
 export type BeatSpeed = '快' | '慢' | '恢复常速'
@@ -84,7 +85,7 @@ type Char = VideoPipelineExport['characters'][number]
 
 export const BEAT_HEADER = '时间轴（按秒变速）'
 export const BEAT_REALISM = '自然哑光肤质，有毛孔细节，不打蜡不磨皮，真实运动速度，非慢动作'
-export const BEAT_LIMIT = '无任何文字、字幕、汉字、字母、数字、Logo；服装无标志、校徽、刺绣字样'
+export const BEAT_LIMIT = '画面只呈现人物、陈设与光影；服装只有布料、剪裁与颜色'
 /** a head move whose purpose is a look (抬头看向 / 回头看了一眼): for picking a segment's main action it weighs as gaze */
 const LOOK_MOVE = /(抬头|抬起头|回头|回过头|扭头|转头|侧头|仰头)[^，]{0,3}(看|望|瞥|盯)/
 export const BEAT_MOUTH_LINE = '正脸朝镜头开口说一句短话'
@@ -657,7 +658,7 @@ const APPEARANCE_RE = /(岁|少年|少女|男生|女生|男人|女人|发|脸|�
 const APPEAR_VERB = /(把|压|看|望|盯|抬|转|站|坐|走|跑|扔|抓|拿|握|举|推|拉|靠|趴|躺|蹲|冲|低头|回头|扭头|说|喊|笑|哭|伸|指|点)/
 
 /** Appearance/wardrobe subject for one character (from the shot's 主体 piece, else character meta without bio). */
-function subjectFor(id: string, piece: string, c: Char | undefined, carry: boolean, variants: { text: string; id: string | null; ids?: string[] }[]): string {
+function subjectFor(id: string, piece: string, c: Char | undefined, carry: boolean, variants: { text: string; id: string | null; ids?: string[] }[], omitWardrobe = false): string {
   let t = piece
   if (t) {
     t = stripNames(t, variants, () => '')
@@ -675,7 +676,7 @@ function subjectFor(id: string, piece: string, c: Char | undefined, carry: boole
   if (!t && c) {
     const age = ageNum(c)
     const look = (c.visualLock || '').replace(/^[^：:]{0,12}[：:]/, '').split(/[，,；;]/).slice(0, 3).join('，')
-    const wear = carry ? '' : (c.costumePrompt || c.costume || '').split(/[，,；;]/)[0]
+    const wear = carry || omitWardrobe ? '' : (c.costumePrompt || c.costume || '').split(/[，,；;]/)[0]
     t = [`${age ? `${age}岁` : ''}东亚${nounFor(c)}`, look, wear].filter(Boolean).join('，')
     t = stripNames(t, variants, () => '')
   }
@@ -714,8 +715,8 @@ function cameraLine(camera: string): string {
 function styleLineFor(prompt: string, style?: string): string {
   const live = !style || style === '真人都市'
   let st = clause(prompt, /风格/)
-  if (!st) st = live ? '真人实拍都市短剧质感，禁止二次元漫画脸' : ''
-  st = st.replace(/自然肤质[，,]?/g, '').replace(/电影级布光[，,]?/g, '').replace(/[，,]\s*$/, '')
+  if (!st) st = live ? '真人实拍都市短剧质感' : ''
+  st = st.replace(/自然肤质[，,]?/g, '').replace(/电影级布光[，,]?/g, '').replace(/[，,]?禁止二次元漫画脸/g, '').replace(/[，,]\s*$/, '')
   const add = live ? BEAT_REALISM : '真实运动速度，非慢动作'
   if (!st.includes(add)) {
     const parts = st.split('，').filter(Boolean)
@@ -838,7 +839,8 @@ export function buildBeatPrompt(s0: VideoPipelineShot, chars: Char[], opts: Beat
   }
   // split children (crosscutSplit) carry from carryFromShotId instead of the previous shot
   const carry = Boolean(s.carryFromPrev) || Boolean(s.splitFrom && s.carryFromShotId)
-  const subjects = cast.map((id) => subjectFor(id, pieceFor(id), byId.get(id), carry, variants)).filter(Boolean)
+  const tightSolo = isTightFraming(s.size, s.camera) && cast.length === 1
+  const subjects = cast.map((id) => subjectFor(id, pieceFor(id), byId.get(id), carry, variants, tightSolo)).filter(Boolean)
 
   // reference words for names in beat text
   const garmentOf = new Map<string, string>()
@@ -1380,6 +1382,7 @@ export function applyBeatMode(exp: VideoPipelineExport, opts: BeatModeOptions = 
   const unknown = Object.keys(ov).filter((id) => !exp.shots.some((s) => s.id === id))
   if (unknown.length) throw new Error(`beatOverrides: unknown shot id ${unknown.join(', ')}`)
   const shots = exp.shots.map((s) => {
+    if (s.promptLocked) return s
     // idempotent: rebuild from the stored default prompt when this shot was beat-converted before
     const src = s.promptDefault && isBeatPrompt(s.prompt) ? s.promptDefault : s.prompt
     // the appended render lines (景别 / no-text) are not scene text: parse without them, keep the original as promptDefault

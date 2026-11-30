@@ -21,6 +21,7 @@ import { stripRealmLabels } from './pictureRules'
 import { inferGender, nounOf, POS_WORD } from './multiCast'
 import { locationKeyOf } from './sceneGroup'
 import { framingOf } from './shotAnnotate'
+import { alignBlockingHint } from './stability'
 
 export type Side = 'left' | 'right' | 'center'
 export type Facing = 'left' | 'right' | 'front' | 'away'
@@ -51,7 +52,7 @@ export const AXIS_NOTE = '越轴：'
 export const STATE_STAY = '收尾保持'
 export const HOLD_TAIL_BODY = '姿态和位置不动，不加新动作'
 export const INNER_CUE = '这句话只在音轨上，人物不出声，嘴唇闭合，只用眼神和呼吸表现'
-export const OFFSCREEN_CUE = '画外有人说话，画面人物嘴唇闭合不说话，同时保持呼吸、眨眼、肩线或重心等生命感微动，禁止整段静止'
+export const OFFSCREEN_CUE = '画外传来人声，画面人物嘴唇闭合，同时保持呼吸、眨眼、肩线或重心的小幅微动'
 
 type S = VideoPipelineShot & Record<string, any>
 type Exp = VideoPipelineExport & { sceneBlocking?: Record<string, SceneBlocking>; sceneLighting?: Record<string, SceneLighting> }
@@ -369,7 +370,14 @@ export function applyBlocking(exp0: VideoPipelineExport, opts: { axisGate?: Axis
     const first = list[0]
     const ids: string[] = []
     for (const s of list) for (const id of onscreenIds(s)) if (!ids.includes(id)) ids.push(id)
-    // ---- positions: generator hint, else the locked multi-cast screenPos, else free sides
+    for (const s of list) {
+      const aligned = alignBlockingHint(
+        s.startState as Record<string, { pos?: unknown; hands?: unknown }> | undefined,
+        s.blockingHint as Record<string, unknown> | undefined,
+      )
+      if (aligned.blocking) s.blockingHint = aligned.blocking
+    }
+    // ---- positions: startState-aligned hint, else the locked multi-cast screenPos, else free sides
     const hint = list.map((s) => s.blockingHint).find((h) => h && typeof h === 'object') as Record<string, unknown> | undefined
     const hintPos = hint ? keyed(hint.positions, idOf, normSide) : {}
     const positions: Record<string, Side> = {}
@@ -499,7 +507,6 @@ export function applyBlocking(exp0: VideoPipelineExport, opts: { axisGate?: Axis
     const k = sceneKeyOf(s)
     s.blockingScene = k
     s.lighting = { scene: k, key: sceneLighting[k].key, soft: sceneLighting[k].soft, temp: sceneLighting[k].temp, band: sceneLighting[k].band }
-    delete s.blockingHint
     delete s.lightingHint
   }
   return { exp: { ...exp0, shots: shots as VideoPipelineShot[], sceneBlocking, sceneLighting } as Exp, report: rep }

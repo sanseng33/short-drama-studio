@@ -19,6 +19,12 @@ export interface DialoguePad {
   tailSec: number
 }
 export const DEFAULT_DIALOGUE_PAD: DialoguePad = { headSec: 0.3, tailSec: 0.4 }
+/**
+ * Extra seconds a dialogue shot should keep before the line, so the mouth-open
+ * delay sits inside the shot. Not part of DEFAULT_DIALOGUE_PAD: beat-segment
+ * head/tail padding stays 0.3/0.4. Storyboard guidance and the warning lint use this.
+ */
+export const DIALOGUE_MOUTH_OPEN_RESERVE_SEC = 1.5
 
 export function speechSec(text: string, r: Partial<SpeechRate> = {}): number {
   const o = { ...DEFAULT_SPEECH_RATE, ...r }

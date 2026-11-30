@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { isNearDup, splitClauses, BEAT_LINE_RE } from '../src/lib/beatPrompt'
 import { CLOSEUP_CAMERA, castDescription, onscreenCast, unclearPronouns, type WardrobeMeta } from '../src/lib/shotAnnotate'
 import type { VideoPipelineExport } from '../src/lib/videoExport'
+import { stabilityWarnings } from '../src/lib/stability'
 
 const GARMENTS = /夹克|卫衣|校服|衬衫|西装|T恤|外套|连衣裙|毛衣|风衣|大衣|睡衣|背心|制服|围裙|运动服/g
 const SIZE = /大全景|中全景|全景|远景|中近景|近景特写|近景|中景|特写/g
@@ -84,5 +85,5 @@ export function scanPack(e: VideoPipelineExport): { id: string; kind: string; de
 
 if (process.argv[2]) {
   const e = JSON.parse(readFileSync(process.argv[2], 'utf8')) as VideoPipelineExport
-  console.log(JSON.stringify({ shots: e.shots.length, anomalies: scanPack(e) }, null, 2))
+  console.log(JSON.stringify({ shots: e.shots.length, anomalies: scanPack(e), stabilityWarnings: stabilityWarnings(e) }, null, 2))
 }

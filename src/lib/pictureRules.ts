@@ -1,7 +1,8 @@
 /**
  * Default picture rules for every shot (generate, repair, and export prompt assembly).
- * No show data. Realm parentheticals stay on character / dialogue / state-key metadata;
- * picture prose and the 「限制：」 channel are what the video model actually paints.
+ * No show data. Realm parentheticals stay on character / dialogue / state-key metadata.
+ * 「限制：」 is picture text the video model paints, so it stays a positive stability
+ * sentence. Exclusions for cfg>1 live on optional `negativePrompt`, not in this channel.
  */
 import { actionWeight } from './actionDensity'
 import {
@@ -10,24 +11,21 @@ import {
   needsLifeMotionConstraint,
   pictureBody,
 } from './lifeMotion'
+import { stripPositiveBans } from './stability'
+
+/** Positive light sentence. The name is historical; the text is not a ban. */
+export const DECORATIVE_LIGHT_BAN = '自然柔和的现场光，画面里是人物、陈设与环境光'
 
 /**
- * Default ban: gold sparks, starbursts, magic particles, glowing particles,
- * colored or red light leaks, decorative spots, and decorative light effects.
- */
-export const DECORATIVE_LIGHT_BAN =
-  '禁止金色火花、星芒、魔法粒子、发光粒子、彩色或红色光渗漏、装饰性光斑与装饰性光效'
-
-/**
- * Breathing, blinking, shoulder line, and small hand life — a hard 限制 clause,
- * not only an action / timeline description.
+ * Breathing, blinking, shoulder line, and small hand life — written as motion
+ * the model can paint, not as a freeze ban.
  */
 export const LIFE_MOTION_HARD_CONSTRAINT =
-  '须有呼吸、眨眼，以及肩线与手部的小幅生命感微动，禁止整段静止'
+  '呼吸、眨眼，以及肩线与手部保持小幅生命感微动，身体持续有轻微起伏'
 
 /** Head or body turn, and also 伸手 / 张嘴: smaller amplitude, facial structure and hairline stay stable. */
 export const TURN_STABILITY_CONSTRAINT =
-  '转头或转身幅度收小，眼睛、鼻子、嘴巴、下颌与发际线保持稳定，禁止面部与头发融化变形'
+  '转头或转身幅度收小，眼睛、鼻子、嘴巴、下颌与发际线保持原有结构，面部与发丝轮廓稳定'
 
 /** Hidden-face / back-only / over-the-shoulder 限制. The low bun is written 低髻. */
 export const HIDDEN_FACE_PARTS = ['面部始终不入画', '只见虚化肩背与低髻', '不露侧颜'] as const
@@ -124,6 +122,8 @@ export interface PictureConstraintOpts {
   forceStability?: boolean
   /** Extra picture prose (visual, seedance body). 「限制：」 sentences are ignored for turn / life detection. */
   picture?: string
+  /** Fidelity mode: do not append the life-motion boilerplate onto an already reviewed prompt. */
+  skipLifeMotion?: boolean
 }
 
 export function pictureConstraintClauses(prompt: string, opts: PictureConstraintOpts = {}): string[] {
@@ -141,8 +141,8 @@ export function pictureConstraintClauses(prompt: string, opts: PictureConstraint
   const closed =
     Boolean(opts.offscreen) || needsLifeMotionConstraint(`${prompt || ''}\n${action}\n${picture}`, opts.voiceMode)
   const out = [DECORATIVE_LIGHT_BAN]
-  if (opts.hasPerson || closed || LIFE_AXIS.test(axis)) out.push(LIFE_MOTION_HARD_CONSTRAINT)
-  if (closed) out.push(LIFE_MOTION_CONSTRAINT)
+  if (!opts.skipLifeMotion && (opts.hasPerson || closed || LIFE_AXIS.test(axis))) out.push(LIFE_MOTION_HARD_CONSTRAINT)
+  if (!opts.skipLifeMotion && closed) out.push(LIFE_MOTION_CONSTRAINT)
   if (opts.forceStability || TURN_ACTION.test(axis)) out.push(TURN_STABILITY_CONSTRAINT)
   if (axisNeedsHiddenFaceLimit(fields)) for (const c of HIDDEN_FACE_PARTS) out.push(c)
   return out
@@ -151,6 +151,7 @@ export function pictureConstraintClauses(prompt: string, opts: PictureConstraint
 /** Strip realm labels from picture text and merge the default clauses into 「限制：」. Idempotent. */
 export function applyPictureConstraints(prompt: string, opts: PictureConstraintOpts = {}): string {
   let p = stripRealmLabels(prompt || '')
+  if (!opts.skipLifeMotion) p = stripPositiveBans(p).prompt
   const action = stripRealmLabels(opts.action || '')
   const picture = stripRealmLabels(opts.picture || '')
   const camera = opts.camera || ''

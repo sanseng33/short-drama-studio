@@ -601,7 +601,8 @@ const main = async () => {
     assert.ok(motions.length <= 3, s.action)
     assert.ok((s.action || '').includes('转头'), s.action)
     assert.ok(limitClause(s.seedancePrompt || '').includes(LIFE_MOTION_HARD_CONSTRAINT), s.seedancePrompt)
-    assert.ok(limitClause(s.seedancePrompt || '').includes('发光粒子'), s.seedancePrompt)
+    assert.ok(limitClause(s.seedancePrompt || '').includes(DECORATIVE_LIGHT_BAN), s.seedancePrompt)
+    assert.ok(!limitClause(s.seedancePrompt || '').includes('发光粒子'), s.seedancePrompt)
   })
 
   await t('locked hug wording is restored, including a weak 不露正脸 line', async () => {
@@ -676,7 +677,7 @@ const main = async () => {
     assert.ok(block.includes(LIFE_MOTION_HARD_CONSTRAINT))
     assert.ok(block.includes('不要只写在 action'))
     assert.ok(block.includes('（梦中）'))
-    assert.ok(block.includes('发光粒子') && block.includes('彩色或红色光渗漏') && block.includes('装饰性光斑'))
+    assert.ok(!block.includes('发光粒子') && !block.includes('禁止金色火花') && !block.includes('禁止面部与头发融化'))
     assert.ok(block.includes('低髻') && !block.includes('低鬆') && !block.includes('低鬃'))
     assert.ok(block.includes('视线越过'))
     assert.ok(HIDDEN_FACE_PARTS.join('').includes('低髻'))
